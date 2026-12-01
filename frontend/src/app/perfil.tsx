@@ -1,5 +1,15 @@
 import { router } from 'expo-router';
-import { Bell, ChevronLeft, ChevronRight, FileText, Settings, type LucideIcon } from 'lucide-react-native';
+import {
+  Bell,
+  BookOpen,
+  ChevronLeft,
+  ChevronRight,
+  FileText,
+  History,
+  Plus,
+  Settings,
+  type LucideIcon,
+} from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -21,6 +31,9 @@ import { encerrarSessao } from '../services/authService';
 import { DadosPerfil, editarPerfil, obterPerfil, Perfil } from '../services/usuarioService';
 
 const ATALHOS: { titulo: string; descricao: string; Icone: LucideIcon; destino: string }[] = [
+  { titulo: 'Nova lesão', descricao: 'Registrar lesão com foto', Icone: Plus, destino: '/nova-lesao' },
+  { titulo: 'Diário', descricao: 'Registrar como está sua pele', Icone: BookOpen, destino: ROTAS.diario as string },
+  { titulo: 'Histórico', descricao: 'Lesões e fotos registradas', Icone: History, destino: '/historico' },
   { titulo: 'Meus relatórios', descricao: 'Resumo do acompanhamento', Icone: FileText, destino: '/relatorios' },
   { titulo: 'Lembretes', descricao: 'Fotos, diário e consultas', Icone: Bell, destino: ROTAS.lembretes as string },
 ];

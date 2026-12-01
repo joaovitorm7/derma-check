@@ -189,7 +189,10 @@ export default function Lembretes() {
             <Pressable
               key={tipoOpcao}
               style={styles.card}
-              onPress={() => abrirFormulario(tipoOpcao)}
+              // FOTO leva ao fluxo de upload; lembrete de fotos continua via "Novo lembrete" > Fotografias.
+              onPress={() =>
+                tipoOpcao === 'FOTO' ? router.push('/nova-lesao' as never) : abrirFormulario(tipoOpcao)
+              }
               accessibilityRole="button"
               accessibilityLabel={`${tituloOpcao}. ${descricao}`}
             >
