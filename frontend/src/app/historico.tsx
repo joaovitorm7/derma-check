@@ -1,39 +1,39 @@
 
 import { router, useFocusEffect } from 'expo-router';
 import {
-    AlertCircle,
-    ArrowDownAZ,
-    ArrowDownWideNarrow,
-    CalendarDays,
-    ChevronRight,
-    FileText,
-    GitCompareArrows,
-    Image as ImageIcon,
-    MapPin,
-    Pencil,
-    Plus,
-    RefreshCw,
-    ShieldCheck,
-    Trash2,
-    X,
+  AlertCircle,
+  ArrowDownAZ,
+  ArrowDownWideNarrow,
+  CalendarDays,
+  ChevronRight,
+  FileText,
+  GitCompareArrows,
+  Image as ImageIcon,
+  MapPin,
+  Pencil,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  X,
 } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
 import {
-    ActivityIndicator,
-    Alert,
-    Image,
-    Linking,
-    Modal,
-    Pressable,
-    SafeAreaView,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
+  ActivityIndicator,
+  Alert,
+  Image,
+  Linking,
+  Modal,
+  Pressable,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from 'react-native';
 
 import { BarraNavegacao } from '../components/barra-navegacao';
-import api from '../services/api';
+import api, { urlFoto } from '../services/api';
 import { obterToken } from '../services/authService';
 
 const AZUL = '#2463A6';
@@ -98,6 +98,7 @@ export default function Historico() {
     return lesao.data_registro || lesao.created_at || lesao.createdAt;
   }
 
+  // Busca as lesões e, em seguida, os detalhes com suas fotografias.
   const carregarLesoes = useCallback(async () => {
     setCarregando(true);
     setErro('');
@@ -124,7 +125,51 @@ export default function Historico() {
         ? resposta.data
         : resposta.data?.lesoes || resposta.data?.registros || [];
 
-      setLesoes(Array.isArray(dados) ? dados : []);
+      if (!Array.isArray(dados)) {
+        setLesoes([]);
+        return;
+      }
+
+      // Busca os detalhes de cada lesão para obter as fotografias.
+      const lesoesComFotos = await Promise.all(
+        dados.map(async (lesao: Lesao) => {
+          const id = obterId(lesao);
+
+          if (!id) return { ...lesao, fotos: [] };
+
+          try {
+            const detalhes = await api.get(`/api/lesoes/${id}`, {
+              headers: {
+                Authorization: `Bearer ${token}`,
+              },
+            });
+
+            const dadosDetalhes = detalhes.data?.lesao || detalhes.data;
+
+            const fotos = Array.isArray(dadosDetalhes?.fotos)
+              ? dadosDetalhes.fotos
+              : [];
+
+            return {
+              ...lesao,
+              ...dadosDetalhes,
+              fotos: fotos.map((foto: Foto) => ({
+                ...foto,
+                url_foto: urlFoto(foto.url_foto),
+              })),
+            };
+          } catch (error) {
+            console.log(`Erro ao carregar fotos da lesão ${id}:`, error);
+
+            return {
+              ...lesao,
+              fotos: [],
+            };
+          }
+        })
+      );
+
+      setLesoes(lesoesComFotos);
     } catch (error: any) {
       setErro(
         error?.response?.data?.message ||
@@ -363,44 +408,6 @@ export default function Historico() {
             </View>
           </View>
         </Pressable>
-
-        {fotos.length > 0 && (
-          <View style={styles.areaFotos}>
-            <Text style={styles.tituloFotos}>Fotografias anteriores</Text>
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.listaFotos}
-            >
-              {fotos.map((foto, fotoIndex) => (
-                <Pressable
-                  key={String(foto.id ?? fotoIndex)}
-                  onPress={() => abrirDetalhes(lesao)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Visualizar fotografia ${fotoIndex + 1}`}
-                >
-                  {foto.url_foto ? (
-                    <Image
-                      source={{ uri: foto.url_foto }}
-                      style={styles.miniatura}
-                      resizeMode="cover"
-                    />
-                  ) : (
-                    <View style={styles.miniaturaAusente}>
-                      <ImageIcon size={20} color={AZUL} />
-                    </View>
-                  )}
-                  <Text style={styles.dataMiniatura}>
-                    {formatarData(
-                      foto.data_registro || foto.created_at || foto.createdAt
-                    )}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
-          </View>
-        )}
 
         <View style={styles.acoesCard}>
           {fotos.filter((foto) => !!foto.url_foto).length >= 2 && (
