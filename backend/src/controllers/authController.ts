@@ -17,6 +17,10 @@ export const cadastrarUsuario = async (req: Request, res: Response): Promise<Res
       email: typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : req.body.email,
     };
     const { nome, email, senha, tipo_usuario, crm, especialidade, telefone } = dados;
+    const cpfLimpo =
+      tipo_usuario === 'CLIENTE' && typeof req.body.cpf === 'string' && req.body.cpf.trim()
+        ? req.body.cpf.replace(/\D/g, '')
+        : null;
 
     // Validação 1: Campos obrigatórios presentes
     if (
@@ -51,6 +55,11 @@ export const cadastrarUsuario = async (req: Request, res: Response): Promise<Res
     if (tipo_usuario === 'PROFISSIONAL' && !crm) {
       console.warn(' Falha de validação: CRM é obrigatório para cadastros profissionais.');
       return res.status(400).json({ mensagem: 'CRM é obrigatório para cadastros profissionais.' });
+    }
+
+    // Validação extra: Formato de CPF (quando informado)
+    if (cpfLimpo && cpfLimpo.length !== 11) {
+      return res.status(400).json({ mensagem: 'Informe um CPF válido com 11 dígitos.' });
     }
 
     // Validação 6: Duplicidade de E-mail

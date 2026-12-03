@@ -9,6 +9,8 @@ import diarioRoutes from './routes/diarioRoutes';
 import lembreteRoutes from './routes/lembreteRoutes';
 import relatorioRoutes from './routes/relatorioRoutes';
 import usuarioRoutes from './routes/usuarioRoutes';
+import vinculoRoutes from './routes/vinculoRoutes';
+import mensagemRoutes from './routes/mensagemRoutes';
 
 dotenv.config();
 
@@ -31,6 +33,8 @@ app.use('/api/diario', diarioRoutes);
 app.use('/api/lembretes', lembreteRoutes);
 app.use('/api/relatorios', relatorioRoutes);
 app.use('/api/usuarios', usuarioRoutes);
+app.use('/api/vinculos', vinculoRoutes);
+app.use('/api/mensagens', mensagemRoutes);
 
 app.use('/uploads', express.static(PASTA_UPLOADS));
 
