@@ -62,24 +62,24 @@ export const cadastrarUsuario = async (req: Request, res: Response): Promise<Res
       return res.status(400).json({ mensagem: 'Informe um CPF válido com 11 dígitos.' });
     }
 
-    // Validação 6: Duplicidade de E-mail
-    console.log(' Checando se e-mail já existe no banco...');
+    // Validação 6: Duplicidade de E-mail ou CPF
+    console.log(' Checando se e-mail ou CPF já existem no banco...');
     const [usuariosExistentes] = await pool.query<RowDataPacket[]>(
-      'SELECT id FROM usuarios WHERE email = ?',
-      [email]
+      'SELECT id FROM usuarios WHERE email = ? OR (cpf IS NOT NULL AND cpf = ?)',
+      [email, cpfLimpo]
     );
 
     if (usuariosExistentes.length > 0) {
-      console.warn(` Conflito: E-mail '${email}' já cadastrado.`);
-      return res.status(409).json({ mensagem: 'E-mail já cadastrado.' });
+      console.warn(` Conflito: E-mail '${email}' ou CPF já cadastrado.`);
+      return res.status(409).json({ mensagem: 'E-mail ou CPF já cadastrado.' });
     }
 
     // Criptografia e Inserção
     const senhaHash = await bcrypt.hash(senha, 10);
 
     const query = `
-      INSERT INTO usuarios (nome, email, senha, tipo_usuario, crm, especialidade, telefone)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO usuarios (nome, email, senha, tipo_usuario, crm, especialidade, telefone, cpf)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     const values = [
@@ -89,7 +89,8 @@ export const cadastrarUsuario = async (req: Request, res: Response): Promise<Res
       tipo_usuario,
       tipo_usuario === 'PROFISSIONAL' ? crm : null,
       tipo_usuario === 'PROFISSIONAL' ? especialidade : null,
-      telefone ?? null
+      telefone ?? null,
+      cpfLimpo
     ];
 
     console.log(' Gravando usuário no MySQL...');
@@ -102,7 +103,8 @@ export const cadastrarUsuario = async (req: Request, res: Response): Promise<Res
         id: result.insertId,
         nome,
         email,
-        tipo_usuario
+        tipo_usuario,
+        cpf: cpfLimpo
       }
     });
 
