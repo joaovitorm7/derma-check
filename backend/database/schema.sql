@@ -7,6 +7,8 @@ USE derma_check;
 -- Desativa checagem de chaves para permitir recriação limpa
 SET FOREIGN_KEY_CHECKS = 0;
 
+DROP TABLE IF EXISTS mensagens;
+DROP TABLE IF EXISTS vinculos_paciente_medico;
 DROP TABLE IF EXISTS lembretes;
 DROP TABLE IF EXISTS diario_pele;
 DROP TABLE IF EXISTS fotos_lesao;
@@ -25,11 +27,13 @@ CREATE TABLE usuarios (
   crm VARCHAR(30) NULL,
   especialidade VARCHAR(120) NULL,
   telefone VARCHAR(20) NULL,
+  cpf VARCHAR(14) NULL,
   ativo TINYINT(1) NOT NULL DEFAULT 1,
   criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   atualizado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
-  UNIQUE KEY usuarios_email_unique (email)
+  UNIQUE KEY usuarios_email_unique (email),
+  UNIQUE KEY usuarios_cpf_unique (cpf)
 ) ENGINE=InnoDB
   DEFAULT CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
@@ -95,6 +99,41 @@ CREATE TABLE lembretes (
   atualizado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   CONSTRAINT fk_lembretes_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE CASCADE
+) ENGINE=InnoDB
+  DEFAULT CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+
+-- 6. Tabela de Vínculos entre Profissionais e Pacientes
+CREATE TABLE vinculos_paciente_medico (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  paciente_id INT UNSIGNED NOT NULL,
+  medico_id INT UNSIGNED NOT NULL,
+  origem ENUM('PACIENTE', 'MEDICO') NOT NULL,
+  status ENUM('PENDENTE', 'ATIVO', 'RECUSADO', 'ENCERRADO') NOT NULL DEFAULT 'PENDENTE',
+  lesao_origem_id INT UNSIGNED NULL,
+  criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  atualizado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  CONSTRAINT fk_vinculo_paciente FOREIGN KEY (paciente_id) REFERENCES usuarios(id) ON DELETE CASCADE,
+  CONSTRAINT fk_vinculo_medico FOREIGN KEY (medico_id) REFERENCES usuarios(id) ON DELETE CASCADE,
+  CONSTRAINT fk_vinculo_lesao FOREIGN KEY (lesao_origem_id) REFERENCES lesoes(id) ON DELETE SET NULL
+) ENGINE=InnoDB
+  DEFAULT CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+
+-- 7. Tabela de Mensagens entre Profissionais e Pacientes
+CREATE TABLE mensagens (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  vinculo_id INT UNSIGNED NOT NULL,
+  remetente_id INT UNSIGNED NOT NULL,
+  lesao_id INT UNSIGNED NULL,
+  conteudo TEXT NOT NULL,
+  lida TINYINT(1) NOT NULL DEFAULT 0,
+  criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  CONSTRAINT fk_mensagem_vinculo FOREIGN KEY (vinculo_id) REFERENCES vinculos_paciente_medico(id) ON DELETE CASCADE,
+  CONSTRAINT fk_mensagem_remetente FOREIGN KEY (remetente_id) REFERENCES usuarios(id) ON DELETE CASCADE,
+  CONSTRAINT fk_mensagem_lesao FOREIGN KEY (lesao_id) REFERENCES lesoes(id) ON DELETE SET NULL
 ) ENGINE=InnoDB
   DEFAULT CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;

@@ -24,6 +24,7 @@ export const authMiddleware = (req: Request, res: Response, next: NextFunction) 
 
     // Injeta o ID do usuário logado na requisição
     (req as any).usuarioId = data.id;
+    (req as any).tipoUsuario = data.tipo_usuario;
 
     return next();
   } catch (error) {
