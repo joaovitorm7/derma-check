@@ -3,6 +3,7 @@ import path from 'path';
 import { Request, Response } from 'express';
 import { LesaoModel } from '../models/lesaoModel';
 import { PASTA_UPLOADS } from '../middlewares/uploadMiddleware';
+import { VinculoModel } from '../models/vinculoModel';
 
 export class LesaoController {
   // RN01, RN03 & RN04 (CA01, CA03, CA04) - Registrar Lesão
@@ -10,8 +11,8 @@ export class LesaoController {
     try {
       const usuarioId = (req as any).usuarioId;
       const { nome_identificacao, localizacao_corpo, observacoes } = req.body;
+      const medicoId = req.body.medico_id ? Number(req.body.medico_id) : null;
 
-      // RN03 / CA03: Validação de campos obrigatórios
       if (!nome_identificacao || !nome_identificacao.trim()) {
         return res.status(400).json({ error: 'O nome ou identificação da lesão é obrigatório.' });
       }
@@ -26,9 +27,36 @@ export class LesaoController {
         observacoes: observacoes ? observacoes.trim() : ''
       });
 
+      let statusConvite: string | null = null;
+
+      if (medicoId && !Number.isNaN(medicoId)) {
+        const medico = await VinculoModel.buscarUsuarioAtivoPorTipo(medicoId, 'PROFISSIONAL');
+
+        if (!medico) {
+          statusConvite = 'MEDICO_NAO_ENCONTRADO';
+        } else {
+          const vinculoAberto = await VinculoModel.buscarVinculoAberto(usuarioId, medicoId);
+
+          if (!vinculoAberto) {
+            await VinculoModel.criar({
+              paciente_id: usuarioId,
+              medico_id: medicoId,
+              origem: 'PACIENTE',
+              status: 'PENDENTE',
+              lesao_origem_id: lesaoId
+            });
+            statusConvite = 'CONVITE_ENVIADO';
+          } else {
+            statusConvite =
+              vinculoAberto.status === 'ATIVO' ? 'JA_VINCULADO' : 'CONVITE_JA_PENDENTE';
+          }
+        }
+      }
+
       return res.status(201).json({
         message: 'Lesão registrada com sucesso.',
-        lesaoId
+        lesaoId,
+        status_convite: statusConvite
       });
     } catch (error) {
       console.error('Erro ao registrar lesão:', error);
