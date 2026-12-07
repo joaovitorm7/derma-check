@@ -1,3 +1,4 @@
+
 import { router } from 'expo-router';
 import {
   Bell,
@@ -8,6 +9,7 @@ import {
   History,
   Plus,
   Settings,
+  Users,
   type LucideIcon,
 } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
@@ -205,6 +207,27 @@ export default function TelaPerfil() {
           {sucesso ? <Text style={styles.sucesso}>{sucesso}</Text> : null}
 
           <Text style={styles.tituloSecao}>Atalhos</Text>
+
+          {medico && (
+            <Pressable
+              style={styles.atalho}
+              onPress={() => router.push('/gestao-pacientes' as never)}
+              accessibilityRole="button"
+              accessibilityLabel="Gestão de pacientes. Gerencie convites e pacientes vinculados"
+            >
+              <View style={styles.iconeAtalho}>
+                <Users size={22} color={cores.azulEscuro} />
+              </View>
+              <View style={styles.flex}>
+                <Text style={styles.tituloAtalho}>Gestão de pacientes</Text>
+                <Text style={styles.descricaoAtalho}>
+                  Gerencie convites e pacientes vinculados
+                </Text>
+              </View>
+              <ChevronRight size={22} color={cores.azulEscuro} />
+            </Pressable>
+          )}
+
           {ATALHOS.map(({ titulo, descricao, Icone, destino }) => (
             <Pressable
               key={titulo}
