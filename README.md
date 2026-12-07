@@ -165,6 +165,26 @@ Contas disponíveis **apenas para desenvolvimento local**:
 
 > ⚠️ Nunca use essas credenciais em ambientes de produção ou homologação acessíveis publicamente.
 
+### Teste de mensagens
+
+Para testar a troca de mensagens, use estas duas contas, já vinculadas entre si (vínculo `ATIVO`). Entre com uma no app e com a outra em outro dispositivo ou navegador:
+
+| Perfil | Nome | E-mail | Senha |
+| --- | --- | --- | --- |
+| Paciente | Maria Oliveira | `maria.oliveira@dermacheck.com` | `Senha123` |
+| Médica | Dra. Ana Ribeiro | `ana.ribeiro@dermacheck.com` | `Senha123` |
+
+Essas contas **não** são criadas pelo `npm run seed`. Depois de um `npm run db:setup`, recrie e vincule as duas com o backend rodando (PowerShell):
+
+```powershell
+$api = "http://localhost:3000"
+Invoke-RestMethod -Method Post "$api/api/auth/register" -ContentType 'application/json' -Body '{"nome":"Dra. Ana Ribeiro","email":"ana.ribeiro@dermacheck.com","senha":"Senha123","tipo_usuario":"PROFISSIONAL","crm":"54321/CE","especialidade":"Dermatologia","consentimento_dados":true}'
+Invoke-RestMethod -Method Post "$api/api/auth/register" -ContentType 'application/json' -Body '{"nome":"Maria Oliveira","email":"maria.oliveira@dermacheck.com","senha":"Senha123","tipo_usuario":"PACIENTE","consentimento_dados":true}'
+$h = @{ Authorization = "Bearer " + (Invoke-RestMethod -Method Post "$api/api/auth/login" -ContentType 'application/json' -Body '{"email":"ana.ribeiro@dermacheck.com","senha":"Senha123"}').token }
+$id = (Invoke-RestMethod "$api/api/vinculos/buscar-pacientes?q=Maria%20Oliveira" -Headers $h).pacientes[0].id
+Invoke-RestMethod -Method Post "$api/api/vinculos/adicionar-paciente" -Headers $h -ContentType 'application/json' -Body "{`"paciente_id`":$id}"
+```
+
 ## Scripts disponíveis
 
 | Comando | Descrição |

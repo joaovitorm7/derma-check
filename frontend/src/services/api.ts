@@ -38,7 +38,9 @@ export async function chamar<T>(requisicao: (headers: { Authorization: string })
     return data;
   } catch (erro) {
     if (isAxiosError(erro) && erro.response) {
-      throw new Error(erro.response.data?.error || 'Não foi possível concluir a operação.');
+      throw Object.assign(new Error(erro.response.data?.error || 'Não foi possível concluir a operação.'), {
+        status: erro.response.status,
+      });
     }
 
     throw new Error('Não foi possível conectar ao servidor. Verifique a rede e se o backend está ativo.');
