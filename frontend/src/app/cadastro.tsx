@@ -24,6 +24,7 @@ import { cadastrarUsuario, type TipoUsuario } from '../services/authService';
 type CampoFormulario =
   | 'nome'
   | 'email'
+  | 'cpf'
   | 'crm'
   | 'especialidade'
   | 'senha'
@@ -32,10 +33,36 @@ type CampoFormulario =
 
 type ErrosFormulario = Partial<Record<CampoFormulario, string>>;
 
+function formatarCpf(valor: string): string {
+  const numeros = valor.replace(/\D/g, '').slice(0, 11);
+  return numeros
+    .replace(/(\d{3})(\d)/, '$1.$2')
+    .replace(/(\d{3})(\d)/, '$1.$2')
+    .replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+}
+
+function validarCpf(cpf: string): boolean {
+  if (!/^\d{11}$/.test(cpf) || /^(\d)\1{10}$/.test(cpf)) return false;
+
+  const calcularDigito = (base: string, pesoInicial: number) => {
+    let soma = 0;
+    for (let i = 0; i < base.length; i++) {
+      soma += Number(base[i]) * (pesoInicial - i);
+    }
+    const resto = (soma * 10) % 11;
+    return resto === 10 ? 0 : resto;
+  };
+
+  const primeiro = calcularDigito(cpf.slice(0, 9), 10);
+  const segundo = calcularDigito(cpf.slice(0, 9) + primeiro, 11);
+  return primeiro === Number(cpf[9]) && segundo === Number(cpf[10]);
+}
+
 export default function Cadastro() {
   const [tipo, setTipo] = useState<TipoUsuario>('PACIENTE');
   const [nome, setNome] = useState('');
   const [email, setEmail] = useState('');
+  const [cpf, setCpf] = useState('');
   const [senha, setSenha] = useState('');
   const [confirmacao, setConfirmacao] = useState('');
   const [crm, setCrm] = useState('');
@@ -65,6 +92,7 @@ export default function Cadastro() {
   async function enviar() {
     const nomeLimpo = nome.trim();
     const emailLimpo = email.trim().toLowerCase();
+    const cpfLimpo = cpf.replace(/\D/g, '');
     const novosErros: ErrosFormulario = {};
 
     if (nomeLimpo.length < 3) {
@@ -72,6 +100,9 @@ export default function Cadastro() {
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailLimpo)) {
       novosErros.email = 'Digite um endereço de e-mail válido.';
+    }
+    if (tipo === 'PACIENTE' && !validarCpf(cpfLimpo)) {
+      novosErros.cpf = 'Informe um CPF válido.';
     }
     if (tipo === 'PROFISSIONAL' && !crm.trim()) {
       novosErros.crm = 'Informe seu registro profissional.';
@@ -96,6 +127,7 @@ export default function Cadastro() {
         email: emailLimpo,
         senha,
         tipo_usuario: tipo,
+        cpf: tipo === 'PACIENTE' ? cpfLimpo : undefined,
         crm: tipo === 'PROFISSIONAL' ? crm.trim() : undefined,
         especialidade: tipo === 'PROFISSIONAL' ? especialidade.trim() : undefined,
         consentimento_dados: true,
@@ -188,6 +220,19 @@ export default function Cadastro() {
                 error={erros.email}
                 editable={!carregando}
               />
+              {tipo === 'PACIENTE' && (
+                <Campo
+                  label="CPF"
+                  value={cpf}
+                  onChangeText={(valor) =>
+                    atualizarCampo('cpf', setCpf, formatarCpf(valor))
+                  }
+                  placeholder="000.000.000-00"
+                  keyboardType="numeric"
+                  error={erros.cpf}
+                  editable={!carregando}
+                />
+              )}
               {tipo === 'PROFISSIONAL' && (
                 <>
                   <Campo
@@ -338,7 +383,7 @@ type CampoProps = {
   value: string;
   onChangeText: (value: string) => void;
   placeholder: string;
-  keyboardType?: 'default' | 'email-address';
+  keyboardType?: 'default' | 'email-address' | 'numeric';
   secureTextEntry?: boolean;
   autoCapitalize?: 'none' | 'words';
   error?: string;
