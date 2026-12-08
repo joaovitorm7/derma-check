@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
+    Platform,
     Pressable,
     RefreshControl,
     SafeAreaView,
@@ -51,6 +52,41 @@ type ResultadoBusca = {
 };
 
 type Aba = 'convites' | 'pacientes';
+
+function mostrarAlerta(titulo: string, mensagem: string) {
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined') {
+      window.alert(`${titulo}\n\n${mensagem}`);
+    }
+    return;
+  }
+
+  Alert.alert(titulo, mensagem);
+}
+
+function confirmarAcao(
+  titulo: string,
+  mensagem: string,
+  textoConfirmacao: string,
+  aoConfirmar: () => void,
+  destrutiva = false
+) {
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined' && window.confirm(`${titulo}\n\n${mensagem}`)) {
+      aoConfirmar();
+    }
+    return;
+  }
+
+  Alert.alert(titulo, mensagem, [
+    { text: 'Cancelar', style: 'cancel' },
+    {
+      text: textoConfirmacao,
+      style: destrutiva ? 'destructive' : 'default',
+      onPress: aoConfirmar,
+    },
+  ]);
+}
 
 export default function GestaoPacientes() {
   const [aba, setAba] = useState<Aba>('convites');
@@ -134,71 +170,65 @@ export default function GestaoPacientes() {
       ? 'Deseja aceitar o vínculo com este paciente?'
       : 'Deseja recusar este convite?';
 
-    Alert.alert(titulo, mensagem, [
-      { text: 'Cancelar', style: 'cancel' },
-      {
-        text: acao === 'ACEITAR' ? 'Aceitar' : 'Recusar',
-        style: acao === 'RECUSAR' ? 'destructive' : 'default',
-        onPress: async () => {
-          setAcaoId(id);
-          try {
-            await chamar((headers) =>
-              api.patch(`/api/vinculos/${id}/responder`, { acao }, { headers })
-            );
+    confirmarAcao(
+      titulo,
+      mensagem,
+      acao === 'ACEITAR' ? 'Aceitar' : 'Recusar',
+      async () => {
+        setAcaoId(id);
+        try {
+          await chamar((headers) =>
+            api.patch(`/api/vinculos/${id}/responder`, { acao }, { headers })
+          );
 
-            Alert.alert(
-              'Sucesso',
-              acao === 'ACEITAR' ? 'Convite aceito.' : 'Convite recusado.'
-            );
+          mostrarAlerta(
+            'Sucesso',
+            acao === 'ACEITAR' ? 'Convite aceito.' : 'Convite recusado.'
+          );
 
-            await carregarDados();
-          } catch (e) {
-            Alert.alert(
-              'Erro',
-              e instanceof Error ? e.message : 'Não foi possível responder ao convite.'
-            );
-          } finally {
-            setAcaoId(null);
-          }
-        },
+          await carregarDados();
+        } catch (e) {
+          mostrarAlerta(
+            'Erro',
+            e instanceof Error ? e.message : 'Não foi possível responder ao convite.'
+          );
+        } finally {
+          setAcaoId(null);
+        }
       },
-    ]);
+      acao === 'RECUSAR'
+    );
   }
 
   async function adicionarPaciente(paciente: ResultadoBusca) {
-    Alert.alert(
+    confirmarAcao(
       'Adicionar paciente',
       `Deseja vincular ${paciente.nome} à sua lista de pacientes?`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Adicionar',
-          onPress: async () => {
-            setAcaoId(paciente.id);
-            try {
-              await chamar((headers) =>
-                api.post(
-                  '/api/vinculos/adicionar-paciente',
-                  { paciente_id: paciente.id },
-                  { headers }
-                )
-              );
+      'Adicionar',
+      async () => {
+        setAcaoId(paciente.id);
+        try {
+          await chamar((headers) =>
+            api.post(
+              '/api/vinculos/adicionar-paciente',
+              { paciente_id: paciente.id },
+              { headers }
+            )
+          );
 
-              Alert.alert('Sucesso', 'Paciente vinculado com sucesso.');
-              setTermo('');
-              setResultados([]);
-              await carregarDados();
-            } catch (e) {
-              Alert.alert(
-                'Não foi possível adicionar',
-                e instanceof Error ? e.message : 'Tente novamente.'
-              );
-            } finally {
-              setAcaoId(null);
-            }
-          },
-        },
-      ]
+          mostrarAlerta('Sucesso', 'Paciente vinculado com sucesso.');
+          setTermo('');
+          setResultados([]);
+          await carregarDados();
+        } catch (e) {
+          mostrarAlerta(
+            'Não foi possível adicionar',
+            e instanceof Error ? e.message : 'Tente novamente.'
+          );
+        } finally {
+          setAcaoId(null);
+        }
+      }
     );
   }
 
