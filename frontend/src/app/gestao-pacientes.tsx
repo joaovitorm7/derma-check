@@ -4,8 +4,7 @@ import { Bell, Check, ChevronLeft, Search, UserPlus, Users, X } from 'lucide-rea
 import { useCallback, useEffect, useState } from 'react';
 import {
     ActivityIndicator,
-    Alert,
-    Platform,
+    Modal,
     Pressable,
     RefreshControl,
     SafeAreaView,
@@ -53,40 +52,14 @@ type ResultadoBusca = {
 
 type Aba = 'convites' | 'pacientes';
 
-function mostrarAlerta(titulo: string, mensagem: string) {
-  if (Platform.OS === 'web') {
-    if (typeof window !== 'undefined') {
-      window.alert(`${titulo}\n\n${mensagem}`);
-    }
-    return;
-  }
-
-  Alert.alert(titulo, mensagem);
-}
-
-function confirmarAcao(
-  titulo: string,
-  mensagem: string,
-  textoConfirmacao: string,
-  aoConfirmar: () => void,
-  destrutiva = false
-) {
-  if (Platform.OS === 'web') {
-    if (typeof window !== 'undefined' && window.confirm(`${titulo}\n\n${mensagem}`)) {
-      aoConfirmar();
-    }
-    return;
-  }
-
-  Alert.alert(titulo, mensagem, [
-    { text: 'Cancelar', style: 'cancel' },
-    {
-      text: textoConfirmacao,
-      style: destrutiva ? 'destructive' : 'default',
-      onPress: aoConfirmar,
-    },
-  ]);
-}
+type ModalInfo = {
+  titulo: string;
+  mensagem: string;
+  tipo: 'confirmacao' | 'resultado';
+  textoConfirmacao?: string;
+  destrutiva?: boolean;
+  aoConfirmar?: () => void;
+};
 
 export default function GestaoPacientes() {
   const [aba, setAba] = useState<Aba>('convites');
@@ -99,6 +72,41 @@ export default function GestaoPacientes() {
   const [atualizando, setAtualizando] = useState(false);
   const [acaoId, setAcaoId] = useState<number | null>(null);
   const [erro, setErro] = useState('');
+  const [modalInfo, setModalInfo] = useState<ModalInfo | null>(null);
+
+  function mostrarAlerta(titulo: string, mensagem: string) {
+    setModalInfo({
+      titulo,
+      mensagem,
+      tipo: 'resultado',
+    });
+  }
+
+  function confirmarAcao(
+    titulo: string,
+    mensagem: string,
+    textoConfirmacao: string,
+    aoConfirmar: () => void,
+    destrutiva = false
+  ) {
+    setModalInfo({
+      titulo,
+      mensagem,
+      tipo: 'confirmacao',
+      textoConfirmacao,
+      destrutiva,
+      aoConfirmar,
+    });
+  }
+
+  function executarConfirmacao() {
+    const acao = modalInfo?.aoConfirmar;
+    setModalInfo(null);
+
+    if (acao) {
+      acao();
+    }
+  }
 
   const carregarDados = useCallback(async () => {
     setErro('');
@@ -372,8 +380,14 @@ export default function GestaoPacientes() {
                         disabled={acaoId === convite.vinculo_id}
                         onPress={() => responderConvite(convite.vinculo_id, 'ACEITAR')}
                       >
-                        <Check size={17} color="#FFFFFF" />
-                        <Text style={styles.textoAceitar}>Aceitar</Text>
+                        {acaoId === convite.vinculo_id ? (
+                          <ActivityIndicator color="#FFFFFF" />
+                        ) : (
+                          <>
+                            <Check size={17} color="#FFFFFF" />
+                            <Text style={styles.textoAceitar}>Aceitar</Text>
+                          </>
+                        )}
                       </Pressable>
                     </View>
                   </View>
@@ -457,6 +471,72 @@ export default function GestaoPacientes() {
           )}
         </ScrollView>
       )}
+
+      <Modal
+        visible={modalInfo !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setModalInfo(null)}
+      >
+        <View style={styles.modalFundo}>
+          <View style={styles.modalContainer}>
+            <View
+              style={[
+                styles.modalIcone,
+                modalInfo?.destrutiva && styles.modalIconeDestrutivo,
+              ]}
+            >
+              {modalInfo?.tipo === 'confirmacao' ? (
+                modalInfo.destrutiva ? (
+                  <X size={26} color="#B42318" />
+                ) : (
+                  <Check size={26} color={cores.azulEscuro} />
+                )
+              ) : (
+                <Bell size={26} color={cores.azulEscuro} />
+              )}
+            </View>
+
+            <Text style={styles.modalTitulo}>
+              {modalInfo?.titulo}
+            </Text>
+
+            <Text style={styles.modalMensagem}>
+              {modalInfo?.mensagem}
+            </Text>
+
+            {modalInfo?.tipo === 'confirmacao' ? (
+              <View style={styles.modalAcoes}>
+                <Pressable
+                  style={styles.modalBotaoCancelar}
+                  onPress={() => setModalInfo(null)}
+                >
+                  <Text style={styles.modalTextoCancelar}>Cancelar</Text>
+                </Pressable>
+
+                <Pressable
+                  style={[
+                    styles.modalBotaoConfirmar,
+                    modalInfo.destrutiva && styles.modalBotaoRecusar,
+                  ]}
+                  onPress={executarConfirmacao}
+                >
+                  <Text style={styles.modalTextoConfirmar}>
+                    {modalInfo.textoConfirmacao}
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              <Pressable
+                style={styles.modalBotaoOk}
+                onPress={() => setModalInfo(null)}
+              >
+                <Text style={styles.modalTextoConfirmar}>Entendi</Text>
+              </Pressable>
+            )}
+          </View>
+        </View>
+      </Modal>
 
       <BarraNavegacao ativo="Perfil" />
     </SafeAreaView>
@@ -589,4 +669,91 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   erro: { color: '#B42318', fontSize: 13 },
+
+  modalFundo: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  modalContainer: {
+    width: '100%',
+    maxWidth: 380,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 24,
+    alignItems: 'center',
+    gap: 14,
+    elevation: 8,
+  },
+  modalIcone: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    backgroundColor: cores.azulClaro,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalIconeDestrutivo: {
+    backgroundColor: '#FFF1F0',
+  },
+  modalTitulo: {
+    fontSize: 19,
+    fontWeight: '700',
+    color: cores.azulEscuro,
+    textAlign: 'center',
+  },
+  modalMensagem: {
+    fontSize: 14,
+    color: cores.textoSecundario,
+    textAlign: 'center',
+    lineHeight: 21,
+  },
+  modalAcoes: {
+    flexDirection: 'row',
+    width: '100%',
+    gap: 10,
+    marginTop: 8,
+  },
+  modalBotaoCancelar: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: 11,
+    borderWidth: 1,
+    borderColor: cores.borda,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalTextoCancelar: {
+    color: cores.textoSecundario,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  modalBotaoConfirmar: {
+    flex: 1,
+    minHeight: 46,
+    borderRadius: 11,
+    backgroundColor: cores.azulEscuro,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+  },
+  modalBotaoRecusar: {
+    backgroundColor: '#B42318',
+  },
+  modalBotaoOk: {
+    width: '100%',
+    minHeight: 46,
+    borderRadius: 11,
+    backgroundColor: cores.azulEscuro,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 8,
+  },
+  modalTextoConfirmar: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
 });

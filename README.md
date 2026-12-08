@@ -270,6 +270,8 @@ Credenciais Padrão para Testes
 
 PERFIL      | E-mail                        | SENHA
 Paciente    | paciente.teste@dermacheck.com | Senha123
+Paciente    | mariamuniz@gmail.com | Senha123
+Paciente    | joaochagas@gmail.com | Senha123
 Médico      | medico.teste@dermacheck.com   | Senha123
 ## 🗄️ Configuração e Atualização do Banco de Dados
 
