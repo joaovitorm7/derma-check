@@ -1,24 +1,26 @@
 
 import { router, useLocalSearchParams } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-    AlertCircle,
-    ArrowLeft,
-    CalendarDays,
-    CheckCircle2,
-    Info,
-    MapPin,
-    ShieldCheck,
+  AlertCircle,
+  ArrowLeft,
+  CalendarDays,
+  CheckCircle2,
+  Info,
+  MapPin,
+  ShieldCheck,
+  Stethoscope,
 } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import {
-    ActivityIndicator,
-    Image,
-    Pressable,
-    SafeAreaView,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
+  ActivityIndicator,
+  Image,
+  Pressable,
+  SafeAreaView,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from 'react-native';
 import api, { urlFoto } from '../services/api';
 import { obterToken } from '../services/authService';
@@ -33,10 +35,37 @@ type DetalhesLesao = {
   localizacao_corpo?: string;
   observacoes?: string;
   data_registro?: string;
-  fotos?: Array<{
+  medico?: MedicoVinculado | null;
+  medico_nome?: string;
+  medico_crm?: string | null;
+  medico_especialidade?: string | null;
+  medico_id?: number | null;
+  medico_status?: string | null;
+  fotos?: {
     url_foto?: string;
     observacao_foto?: string;
-  }>;
+  }[];
+};
+
+type MedicoVinculado = {
+  id?: number;
+  nome?: string;
+  crm?: string | null;
+  especialidade?: string | null;
+  status?: string | null;
+  lesao_origem_id?: number | null;
+  lesao_id?: number | null;
+};
+
+type VinculoMedico = {
+  vinculo_id?: number;
+  status?: string;
+  lesao_origem_id?: number | null;
+  lesao_id?: number | null;
+  medico_id?: number;
+  medico_nome?: string;
+  medico_crm?: string | null;
+  medico_especialidade?: string | null;
 };
 
 type Indicadores = {
@@ -55,6 +84,7 @@ type AnaliseDemonstrativa = {
 export default function Analise() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [lesao, setLesao] = useState<DetalhesLesao | null>(null);
+  const [medico, setMedico] = useState<MedicoVinculado | null>(null);
   const [analise, setAnalise] = useState<AnaliseDemonstrativa | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
@@ -85,8 +115,64 @@ export default function Analise() {
           api.get(`/api/lesoes/${id}/analise-demo`, config),
         ]);
 
-        setLesao(respostaLesao.data);
+        const dadosLesao = respostaLesao.data as DetalhesLesao;
+        setLesao(dadosLesao);
         setAnalise(respostaAnalise.data);
+
+        let medicoDaLesao: MedicoVinculado | null = dadosLesao.medico
+          ? { ...dadosLesao.medico }
+          : dadosLesao.medico_nome
+            ? {
+                id: dadosLesao.medico_id ?? undefined,
+                nome: dadosLesao.medico_nome,
+                crm: dadosLesao.medico_crm,
+                especialidade: dadosLesao.medico_especialidade,
+                status: dadosLesao.medico_status,
+              }
+            : null;
+
+        if (!medicoDaLesao) {
+          try {
+            const medicoArmazenado = await AsyncStorage.getItem(
+              `derma-check:medico-lesao:${String(id)}`
+            );
+            if (medicoArmazenado) {
+              medicoDaLesao = JSON.parse(medicoArmazenado) as MedicoVinculado;
+            }
+          } catch {
+            medicoDaLesao = null;
+          }
+        }
+
+        if (!medicoDaLesao) {
+          try {
+            const respostaVinculos = await api.get('/api/vinculos', config);
+            const vinculos: VinculoMedico[] = Array.isArray(respostaVinculos.data?.medicos)
+              ? respostaVinculos.data.medicos
+              : [];
+            const lesaoId = Number(id);
+
+            const vinculoCorrespondente =
+              vinculos.find((vinculo) =>
+                Number(vinculo.lesao_origem_id) === lesaoId ||
+                Number(vinculo.lesao_id) === lesaoId
+              );
+
+            if (vinculoCorrespondente?.medico_nome) {
+              medicoDaLesao = {
+                id: vinculoCorrespondente.medico_id,
+                nome: vinculoCorrespondente.medico_nome,
+                crm: vinculoCorrespondente.medico_crm,
+                especialidade: vinculoCorrespondente.medico_especialidade,
+                status: vinculoCorrespondente.status,
+              };
+            }
+          } catch {
+            medicoDaLesao = null;
+          }
+        }
+
+        setMedico(medicoDaLesao);
       } catch (error: any) {
         const mensagem =
           error?.response?.data?.error ||
@@ -215,6 +301,45 @@ export default function Analise() {
             </Text>
           </View>
 
+          <View style={styles.medicoContainer}>
+            <View style={styles.medicoIcone}>
+              <Stethoscope size={20} color={AZUL} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.rotulo}>
+                {medico?.status === 'PENDENTE'
+                  ? 'Médico convidado'
+                  : medico?.status === 'LOCAL'
+                    ? 'Médico selecionado'
+                    : 'Médico responsável'}
+              </Text>
+              {medico?.nome ? (
+                <>
+                  <Text style={styles.medicoNome}>{medico.nome}</Text>
+                  {!!medico.especialidade && (
+                    <Text style={styles.textoInfo}>{medico.especialidade}</Text>
+                  )}
+                  {!!medico.crm && (
+                    <Text style={styles.textoInfo}>CRM {medico.crm}</Text>
+                  )}
+                  {!!medico.status && (
+                    <Text style={styles.statusMedico}>
+                      {medico.status === 'ATIVO'
+                        ? 'Vínculo ativo'
+                        : medico.status === 'PENDENTE'
+                          ? 'Convite pendente'
+                          : medico.status === 'LOCAL'
+                            ? 'Salvo neste dispositivo'
+                            : medico.status}
+                    </Text>
+                  )}
+                </>
+              ) : (
+                <Text style={styles.textoInfo}>Nenhum médico vinculado a esta lesão.</Text>
+              )}
+            </View>
+          </View>
+
           {!!lesao.observacoes && (
             <View style={styles.observacoes}>
               <Text style={styles.rotulo}>Observações registradas</Text>
@@ -281,6 +406,10 @@ const styles = StyleSheet.create({
   nomeLesao: { fontSize: 18, fontWeight: '800', color: TEXTO, marginBottom: 13 },
   linhaInfo: { flexDirection: 'row', alignItems: 'center', gap: 9, marginBottom: 10 },
   textoInfo: { fontSize: 13, color: '#52677D', flex: 1 },
+  medicoContainer: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, borderTopWidth: 1, borderTopColor: '#E7EEF6', paddingTop: 12, marginTop: 3 },
+  medicoIcone: { width: 39, height: 39, borderRadius: 12, backgroundColor: AZUL_CLARO, alignItems: 'center', justifyContent: 'center' },
+  medicoNome: { fontSize: 15, fontWeight: '800', color: TEXTO, marginBottom: 3 },
+  statusMedico: { fontSize: 11, color: AZUL, fontWeight: '700', marginTop: 4 },
   observacoes: { borderTopWidth: 1, borderTopColor: '#E7EEF6', paddingTop: 12, marginTop: 3 },
   rotulo: { fontSize: 12, color: '#64748B', fontWeight: '700', marginBottom: 5 },
   textoObservacoes: { fontSize: 13, color: TEXTO, lineHeight: 19 },
