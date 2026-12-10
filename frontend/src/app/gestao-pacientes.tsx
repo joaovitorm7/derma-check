@@ -1,6 +1,6 @@
 
 import { router } from 'expo-router';
-import { Bell, Check, ChevronLeft, Search, UserPlus, Users, X } from 'lucide-react-native';
+import { Bell, Check, ChevronLeft, UserPlus, Users, X } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import {
     ActivityIndicator,
@@ -44,13 +44,8 @@ type Paciente = {
   total_lesoes: number;
 };
 
-type ResultadoBusca = {
-  id: number;
-  nome: string;
-  cpf_mascarado: string | null;
-};
-
 type Aba = 'convites' | 'pacientes';
+type PacienteCriado = { id: number; nome: string };
 
 type ModalInfo = {
   titulo: string;
@@ -65,10 +60,16 @@ export default function GestaoPacientes() {
   const [aba, setAba] = useState<Aba>('convites');
   const [convites, setConvites] = useState<Convite[]>([]);
   const [pacientes, setPacientes] = useState<Paciente[]>([]);
-  const [resultados, setResultados] = useState<ResultadoBusca[]>([]);
-  const [termo, setTermo] = useState('');
+  const [formularioAberto, setFormularioAberto] = useState(false);
+  const [nomeNovoPaciente, setNomeNovoPaciente] = useState('');
+  const [emailNovoPaciente, setEmailNovoPaciente] = useState('');
+  const [senhaNovoPaciente, setSenhaNovoPaciente] = useState('');
+  const [confirmacaoSenha, setConfirmacaoSenha] = useState('');
+  const [consentimentoPaciente, setConsentimentoPaciente] = useState(false);
+  const [pacienteCriado, setPacienteCriado] = useState<PacienteCriado | null>(null);
+  const [salvandoPaciente, setSalvandoPaciente] = useState(false);
+  const [erroFormulario, setErroFormulario] = useState('');
   const [carregando, setCarregando] = useState(true);
-  const [buscando, setBuscando] = useState(false);
   const [atualizando, setAtualizando] = useState(false);
   const [acaoId, setAcaoId] = useState<number | null>(null);
   const [erro, setErro] = useState('');
@@ -134,64 +135,30 @@ export default function GestaoPacientes() {
     carregarDados();
   }, [carregarDados]);
 
-  useEffect(() => {
-    const busca = termo.trim();
-
-    if (aba !== 'pacientes' || busca.length < 2) {
-      setResultados([]);
-      setBuscando(false);
-      return;
-    }
-
-    let cancelado = false;
-
-    const timeout = setTimeout(async () => {
-      setBuscando(true);
-      try {
-        const dados = await chamar<{ pacientes: ResultadoBusca[] }>((headers) =>
-          api.get('/api/vinculos/buscar-pacientes', {
-            headers,
-            params: { q: busca },
-          })
-        );
-
-        if (!cancelado) setResultados(dados.pacientes ?? []);
-      } catch (e) {
-        if (!cancelado) {
-          setResultados([]);
-          setErro(e instanceof Error ? e.message : 'Erro ao buscar pacientes.');
-        }
-      } finally {
-        if (!cancelado) setBuscando(false);
-      }
-    }, 400);
-
-    return () => {
-      cancelado = true;
-      clearTimeout(timeout);
-    };
-  }, [termo, aba]);
-
-  async function responderConvite(id: number, acao: 'ACEITAR' | 'RECUSAR') {
-    const titulo = acao === 'ACEITAR' ? 'Aceitar convite' : 'Recusar convite';
+  async function responderConvite(convite: Convite, acao: 'ACEITAR' | 'RECUSAR') {
+    const titulo = acao === 'ACEITAR'
+      ? 'Iniciar acompanhamento'
+      : 'Recusar solicitação';
     const mensagem = acao === 'ACEITAR'
-      ? 'Deseja aceitar o vínculo com este paciente?'
-      : 'Deseja recusar este convite?';
+      ? `Ao aceitar, ${convite.paciente_nome} será adicionado à sua lista de pacientes. Deseja confirmar o vínculo?`
+      : `Deseja recusar a solicitação de ${convite.paciente_nome}? O vínculo não será ativado.`;
 
     confirmarAcao(
       titulo,
       mensagem,
-      acao === 'ACEITAR' ? 'Aceitar' : 'Recusar',
+      acao === 'ACEITAR' ? 'Aceitar e acompanhar' : 'Recusar solicitação',
       async () => {
-        setAcaoId(id);
+        setAcaoId(convite.vinculo_id);
         try {
           await chamar((headers) =>
-            api.patch(`/api/vinculos/${id}/responder`, { acao }, { headers })
+            api.patch(`/api/vinculos/${convite.vinculo_id}/responder`, { acao }, { headers })
           );
 
           mostrarAlerta(
-            'Sucesso',
-            acao === 'ACEITAR' ? 'Convite aceito.' : 'Convite recusado.'
+            acao === 'ACEITAR' ? 'Acompanhamento iniciado' : 'Solicitação recusada',
+            acao === 'ACEITAR'
+              ? `${convite.paciente_nome} agora está na sua lista de pacientes.`
+              : `A solicitação de ${convite.paciente_nome} foi recusada.`
           );
 
           await carregarDados();
@@ -208,36 +175,119 @@ export default function GestaoPacientes() {
     );
   }
 
-  async function adicionarPaciente(paciente: ResultadoBusca) {
-    confirmarAcao(
-      'Adicionar paciente',
-      `Deseja vincular ${paciente.nome} à sua lista de pacientes?`,
-      'Adicionar',
-      async () => {
-        setAcaoId(paciente.id);
-        try {
-          await chamar((headers) =>
-            api.post(
-              '/api/vinculos/adicionar-paciente',
-              { paciente_id: paciente.id },
-              { headers }
-            )
-          );
+  function iniciarCadastroPaciente() {
+    if (pacienteCriado) {
+      confirmarAcao(
+        'Concluir vínculo do paciente',
+        `A conta de ${pacienteCriado.nome} já foi criada. Deseja ativar agora o vínculo de acompanhamento?`,
+        'Ativar vínculo',
+        cadastrarEVincularPaciente
+      );
+      return;
+    }
 
-          mostrarAlerta('Sucesso', 'Paciente vinculado com sucesso.');
-          setTermo('');
-          setResultados([]);
-          await carregarDados();
-        } catch (e) {
-          mostrarAlerta(
-            'Não foi possível adicionar',
-            e instanceof Error ? e.message : 'Tente novamente.'
-          );
-        } finally {
-          setAcaoId(null);
-        }
-      }
+    const nome = nomeNovoPaciente.trim();
+    const email = emailNovoPaciente.trim().toLowerCase();
+    const erros: string[] = [];
+
+    if (nome.length < 3) erros.push('Informe o nome completo do paciente.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      erros.push('Informe um e-mail válido.');
+    }
+    if (senhaNovoPaciente.length < 8 || !/[A-Za-zÀ-ÿ]/.test(senhaNovoPaciente) || !/\d/.test(senhaNovoPaciente)) {
+      erros.push('A senha deve ter pelo menos 8 caracteres, com letras e números.');
+    }
+    if (senhaNovoPaciente !== confirmacaoSenha) {
+      erros.push('A confirmação de senha não corresponde.');
+    }
+    if (!consentimentoPaciente) {
+      erros.push('O paciente precisa confirmar o consentimento para criar a conta.');
+    }
+
+    if (erros.length > 0) {
+      setErroFormulario(erros[0]);
+      return;
+    }
+
+    setErroFormulario('');
+    confirmarAcao(
+      'Criar conta e iniciar acompanhamento',
+      `Será criada uma conta para ${nome} (${email}) e o vínculo ficará ativo imediatamente. Confirme que o paciente está presente, escolheu a senha e autorizou o cadastro.`,
+      'Criar e vincular',
+      cadastrarEVincularPaciente
     );
+  }
+
+  async function cadastrarEVincularPaciente() {
+    setSalvandoPaciente(true);
+    setErroFormulario('');
+    let novoPaciente = pacienteCriado;
+    let contaCriadaNestaTentativa = false;
+
+    try {
+      if (!novoPaciente) {
+        const respostaCadastro = await api.post('/api/auth/cadastrar', {
+          nome: nomeNovoPaciente.trim(),
+          email: emailNovoPaciente.trim().toLowerCase(),
+          senha: senhaNovoPaciente,
+          tipo_usuario: 'CLIENTE',
+          consentimento_dados: true,
+        });
+
+        const pacienteId = Number(respostaCadastro.data?.usuario?.id);
+        if (!Number.isSafeInteger(pacienteId) || pacienteId <= 0) {
+          throw new Error('O servidor não retornou o identificador da conta criada.');
+        }
+
+        novoPaciente = { id: pacienteId, nome: nomeNovoPaciente.trim() };
+        contaCriadaNestaTentativa = true;
+        setPacienteCriado(novoPaciente);
+        setSenhaNovoPaciente('');
+        setConfirmacaoSenha('');
+        setConsentimentoPaciente(false);
+      }
+
+      const pacienteParaVincular = novoPaciente;
+      if (!pacienteParaVincular) {
+        throw new Error('Não foi possível identificar a conta do paciente.');
+      }
+
+      await chamar((headers) =>
+        api.post(
+          '/api/vinculos/adicionar-paciente',
+          { paciente_id: pacienteParaVincular.id },
+          { headers }
+        )
+      );
+
+      mostrarAlerta(
+        'Acompanhamento iniciado',
+        `${pacienteParaVincular.nome} agora tem uma conta e foi adicionado à sua lista de pacientes.`
+      );
+      setPacienteCriado(null);
+      setNomeNovoPaciente('');
+      setEmailNovoPaciente('');
+      setFormularioAberto(false);
+      await carregarDados();
+    } catch (error: any) {
+      const mensagem =
+        error?.response?.data?.mensagem ||
+        error?.response?.data?.error ||
+        error?.response?.data?.message ||
+        error?.message ||
+        'Não foi possível cadastrar o paciente.';
+
+      if (novoPaciente && (contaCriadaNestaTentativa || pacienteCriado)) {
+        setPacienteCriado(novoPaciente);
+        setErroFormulario(
+          `A conta de ${novoPaciente.nome} foi criada, mas o vínculo não foi concluído. ${mensagem} Toque em “Tentar ativar vínculo” para concluir.`
+        );
+      } else {
+        setErroFormulario(mensagem);
+      }
+    } finally {
+      setSalvandoPaciente(false);
+    }
   }
 
   function formatarData(data: string) {
@@ -283,17 +333,37 @@ export default function GestaoPacientes() {
       </View>
 
       {aba === 'pacientes' && (
-        <View style={styles.buscaContainer}>
-          <Search size={20} color={cores.textoSuave} />
-          <TextInput
-            style={styles.buscaInput}
-            placeholder="Buscar por nome ou CPF"
-            placeholderTextColor={cores.placeholder}
-            value={termo}
-            onChangeText={setTermo}
-            autoCapitalize="none"
-          />
-          {buscando && <ActivityIndicator color={cores.azulEscuro} />}
+        <View style={styles.adicionarPaciente}>
+          <Pressable
+            style={styles.botaoAbrirFormulario}
+            onPress={() => {
+              if (!pacienteCriado) setFormularioAberto(!formularioAberto);
+            }}
+            disabled={salvandoPaciente || !!pacienteCriado}
+            accessibilityRole="button"
+            accessibilityLabel="Cadastrar um novo paciente"
+            accessibilityState={{
+              expanded: formularioAberto,
+              disabled: salvandoPaciente || !!pacienteCriado,
+            }}
+          >
+            <View style={styles.adicionarIcone}>
+              <UserPlus size={19} color={cores.azulEscuro} />
+            </View>
+            <View style={styles.adicionarTexto}>
+              <Text style={styles.adicionarTitulo}>Cadastrar novo paciente</Text>
+              <Text style={styles.adicionarDescricao}>
+                Criar uma conta e iniciar o acompanhamento.
+              </Text>
+            </View>
+            <Text style={styles.textoAbrirFormulario}>
+              {pacienteCriado
+                ? 'Vínculo pendente'
+                : formularioAberto
+                  ? 'Fechar'
+                  : 'Cadastrar'}
+            </Text>
+          </Pressable>
         </View>
       )}
 
@@ -316,6 +386,147 @@ export default function GestaoPacientes() {
             />
           }
         >
+          {aba === 'pacientes' && formularioAberto && (
+            <View style={styles.formularioPaciente}>
+              {pacienteCriado ? (
+                <View style={styles.pacientePendente}>
+                  <Text style={styles.pacientePendenteTitulo}>Conta criada</Text>
+                  <Text style={styles.pacientePendenteTexto}>
+                    A conta de {pacienteCriado.nome} existe, mas o vínculo ainda não foi ativado.
+                  </Text>
+                </View>
+              ) : (
+                <>
+                  <Text style={styles.instrucaoCadastro}>
+                    Preencha junto com o paciente. Ele deve escolher a própria senha e confirmar o consentimento.
+                  </Text>
+
+                  <View style={styles.campoCadastro}>
+                    <Text style={styles.rotuloCadastro}>Nome completo</Text>
+                    <TextInput
+                      style={styles.inputCadastro}
+                      value={nomeNovoPaciente}
+                      onChangeText={(valor) => {
+                        setNomeNovoPaciente(valor);
+                        setErroFormulario('');
+                      }}
+                      placeholder="Nome do paciente"
+                      placeholderTextColor={cores.placeholder}
+                      autoCapitalize="words"
+                      editable={!salvandoPaciente}
+                      accessibilityLabel="Nome completo do novo paciente"
+                    />
+                  </View>
+
+                  <View style={styles.campoCadastro}>
+                    <Text style={styles.rotuloCadastro}>E-mail</Text>
+                    <TextInput
+                      style={styles.inputCadastro}
+                      value={emailNovoPaciente}
+                      onChangeText={(valor) => {
+                        setEmailNovoPaciente(valor);
+                        setErroFormulario('');
+                      }}
+                      placeholder="paciente@exemplo.com"
+                      placeholderTextColor={cores.placeholder}
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      editable={!salvandoPaciente}
+                      accessibilityLabel="E-mail do novo paciente"
+                    />
+                  </View>
+
+                  <View style={styles.campoCadastro}>
+                    <Text style={styles.rotuloCadastro}>Senha escolhida pelo paciente</Text>
+                    <TextInput
+                      style={styles.inputCadastro}
+                      value={senhaNovoPaciente}
+                      onChangeText={(valor) => {
+                        setSenhaNovoPaciente(valor);
+                        setErroFormulario('');
+                      }}
+                      placeholder="Mínimo de 8 caracteres, com letras e números"
+                      placeholderTextColor={cores.placeholder}
+                      secureTextEntry
+                      autoCapitalize="none"
+                      editable={!salvandoPaciente}
+                      accessibilityLabel="Senha escolhida pelo paciente"
+                    />
+                  </View>
+
+                  <View style={styles.campoCadastro}>
+                    <Text style={styles.rotuloCadastro}>Confirmar senha</Text>
+                    <TextInput
+                      style={styles.inputCadastro}
+                      value={confirmacaoSenha}
+                      onChangeText={(valor) => {
+                        setConfirmacaoSenha(valor);
+                        setErroFormulario('');
+                      }}
+                      placeholder="Digite novamente a senha"
+                      placeholderTextColor={cores.placeholder}
+                      secureTextEntry
+                      autoCapitalize="none"
+                      editable={!salvandoPaciente}
+                      accessibilityLabel="Confirmar senha do novo paciente"
+                    />
+                  </View>
+
+                  <Pressable
+                    style={styles.consentimentoPaciente}
+                    onPress={() => {
+                      setConsentimentoPaciente(!consentimentoPaciente);
+                      setErroFormulario('');
+                    }}
+                    disabled={salvandoPaciente}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: consentimentoPaciente }}
+                  >
+                    <View
+                      style={[
+                        styles.caixaConsentimento,
+                        consentimentoPaciente && styles.caixaConsentimentoAtiva,
+                      ]}
+                    >
+                      {consentimentoPaciente && <Check size={15} color="#FFFFFF" />}
+                    </View>
+                    <Text style={styles.textoConsentimentoPaciente}>
+                      O paciente confirma que leu e autoriza o uso dos dados para utilizar o aplicativo.
+                    </Text>
+                  </Pressable>
+                </>
+              )}
+
+              {!!erroFormulario && (
+                <Text style={styles.erroFormulario} accessibilityRole="alert">
+                  {erroFormulario}
+                </Text>
+              )}
+
+              <Pressable
+                style={styles.botaoCriarPaciente}
+                onPress={iniciarCadastroPaciente}
+                disabled={salvandoPaciente}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: salvandoPaciente, busy: salvandoPaciente }}
+              >
+                {salvandoPaciente ? (
+                  <ActivityIndicator color="#FFFFFF" />
+                ) : (
+                  <UserPlus size={18} color="#FFFFFF" />
+                )}
+                <Text style={styles.textoBotaoCriarPaciente}>
+                  {salvandoPaciente
+                    ? 'Criando e vinculando...'
+                    : pacienteCriado
+                      ? 'Tentar ativar vínculo'
+                      : 'Criar conta e adicionar'}
+                </Text>
+              </Pressable>
+            </View>
+          )}
+
           {!!erro && <Text style={styles.erro}>{erro}</Text>}
 
           {aba === 'convites' ? (
@@ -363,7 +574,7 @@ export default function GestaoPacientes() {
                       <Pressable
                         style={[styles.botao, styles.botaoRecusar]}
                         disabled={acaoId === convite.vinculo_id}
-                        onPress={() => responderConvite(convite.vinculo_id, 'RECUSAR')}
+                        onPress={() => responderConvite(convite, 'RECUSAR')}
                       >
                         {acaoId === convite.vinculo_id ? (
                           <ActivityIndicator color="#B42318" />
@@ -378,7 +589,7 @@ export default function GestaoPacientes() {
                       <Pressable
                         style={[styles.botao, styles.botaoAceitar]}
                         disabled={acaoId === convite.vinculo_id}
-                        onPress={() => responderConvite(convite.vinculo_id, 'ACEITAR')}
+                        onPress={() => responderConvite(convite, 'ACEITAR')}
                       >
                         {acaoId === convite.vinculo_id ? (
                           <ActivityIndicator color="#FFFFFF" />
@@ -396,52 +607,17 @@ export default function GestaoPacientes() {
             </>
           ) : (
             <>
-              {termo.trim().length >= 2 && (
-                <View style={styles.resultados}>
-                  <Text style={styles.tituloSecao}>Resultados da busca</Text>
-                  {buscando ? (
-                    <ActivityIndicator color={cores.azulEscuro} />
-                  ) : resultados.length === 0 ? (
-                    <Text style={styles.auxiliar}>Nenhum paciente encontrado.</Text>
-                  ) : (
-                    resultados.map((paciente) => (
-                      <View key={paciente.id} style={styles.cardResultado}>
-                        <View style={styles.cardIdentificacao}>
-                          <Text style={styles.nome}>{paciente.nome}</Text>
-                          <Text style={styles.email}>
-                            CPF: {paciente.cpf_mascarado || 'Não informado'}
-                          </Text>
-                        </View>
-                        <Pressable
-                          style={styles.botaoAdicionar}
-                          disabled={acaoId === paciente.id}
-                          onPress={() => adicionarPaciente(paciente)}
-                        >
-                          {acaoId === paciente.id ? (
-                            <ActivityIndicator color="#FFFFFF" />
-                          ) : (
-                            <UserPlus size={19} color="#FFFFFF" />
-                          )}
-                        </Pressable>
-                      </View>
-                    ))
-                  )}
+              <Text style={styles.tituloSecao}>Pacientes sob meu acompanhamento</Text>
+              {pacientes.length === 0 ? (
+                <View style={styles.vazio}>
+                  <Users size={36} color={cores.azul} />
+                  <Text style={styles.vazioTitulo}>Nenhum paciente vinculado</Text>
+                  <Text style={styles.vazioTexto}>
+                    Use “Cadastrar novo paciente” para criar uma conta e iniciar o acompanhamento.
+                  </Text>
                 </View>
-              )}
-
-              {termo.trim().length < 2 && (
-                <>
-                  <Text style={styles.tituloSecao}>Meus pacientes</Text>
-                  {pacientes.length === 0 ? (
-                    <View style={styles.vazio}>
-                      <Users size={36} color={cores.azul} />
-                      <Text style={styles.vazioTitulo}>Nenhum paciente vinculado</Text>
-                      <Text style={styles.vazioTexto}>
-                        Pesquise pelo nome ou CPF para adicionar um paciente.
-                      </Text>
-                    </View>
-                  ) : (
-                    pacientes.map((paciente) => (
+              ) : (
+                pacientes.map((paciente) => (
                       <View key={paciente.vinculo_id} style={styles.card}>
                         <View style={styles.cardTopo}>
                           <View style={styles.avatar}>
@@ -455,6 +631,7 @@ export default function GestaoPacientes() {
                           </View>
                         </View>
                         <View style={styles.detalhes}>
+                          <Text style={styles.detalhe}>Acompanhamento ativo</Text>
                           <Text style={styles.detalhe}>
                             {paciente.total_lesoes} {Number(paciente.total_lesoes) === 1 ? 'lesão registrada' : 'lesões registradas'}
                           </Text>
@@ -463,9 +640,7 @@ export default function GestaoPacientes() {
                           </Text>
                         </View>
                       </View>
-                    ))
-                  )}
-                </>
+                ))
               )}
             </>
           )}
@@ -582,20 +757,132 @@ const styles = StyleSheet.create({
   abaAtiva: { backgroundColor: cores.azulEscuro },
   abaTexto: { color: cores.azulEscuro, fontSize: 13, fontWeight: '600' },
   abaTextoAtivo: { color: '#FFFFFF' },
-  buscaContainer: {
+  adicionarPaciente: { marginHorizontal: 16, marginTop: 14, gap: 9 },
+  botaoAbrirFormulario: {
     flexDirection: 'row',
     alignItems: 'center',
-    margin: 16,
-    marginBottom: 4,
-    paddingHorizontal: 13,
-    minHeight: 48,
+    gap: 11,
+    minHeight: 68,
+    padding: 12,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: cores.borda,
-    borderRadius: 13,
-    gap: 10,
+    borderRadius: 14,
   },
-  buscaInput: { flex: 1, color: cores.textoPrincipal, fontSize: 14 },
+  adicionarIcone: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: cores.azulClaro,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  adicionarTexto: { flex: 1, gap: 2 },
+  adicionarTitulo: { color: cores.textoTitulo, fontSize: 14, fontWeight: '700' },
+  textoAbrirFormulario: {
+    color: '#FFFFFF',
+    backgroundColor: cores.azulEscuro,
+    borderRadius: 9,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  adicionarDescricao: {
+    color: cores.textoSecundario,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  formularioPaciente: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: cores.borda,
+    borderRadius: 14,
+    padding: 14,
+    gap: 12,
+  },
+  instrucaoCadastro: {
+    color: cores.textoSecundario,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  campoCadastro: { gap: 6 },
+  rotuloCadastro: {
+    color: cores.textoTitulo,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  inputCadastro: {
+    minHeight: 45,
+    borderWidth: 1,
+    borderColor: cores.borda,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    color: cores.textoPrincipal,
+    fontSize: 14,
+    backgroundColor: '#FFFFFF',
+  },
+  consentimentoPaciente: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    paddingVertical: 3,
+  },
+  caixaConsentimento: {
+    width: 21,
+    height: 21,
+    borderRadius: 5,
+    borderWidth: 1,
+    borderColor: cores.borda,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  caixaConsentimentoAtiva: {
+    backgroundColor: cores.azulEscuro,
+    borderColor: cores.azulEscuro,
+  },
+  textoConsentimentoPaciente: {
+    flex: 1,
+    color: cores.textoSecundario,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  erroFormulario: {
+    color: '#B42318',
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  botaoCriarPaciente: {
+    minHeight: 46,
+    borderRadius: 11,
+    backgroundColor: cores.azulEscuro,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+  },
+  textoBotaoCriarPaciente: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  pacientePendente: {
+    padding: 12,
+    borderRadius: 10,
+    backgroundColor: '#FFF7E6',
+    gap: 4,
+  },
+  pacientePendenteTitulo: {
+    color: '#80520E',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  pacientePendenteTexto: {
+    color: '#795C2E',
+    fontSize: 12,
+    lineHeight: 18,
+  },
   conteudo: { padding: 16, paddingBottom: 25, gap: 12 },
   centro: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 10 },
   auxiliar: { color: cores.textoSecundario, fontSize: 13, textAlign: 'center' },
@@ -649,25 +936,6 @@ const styles = StyleSheet.create({
   vazioTitulo: { color: cores.textoTitulo, fontWeight: '700', fontSize: 15 },
   vazioTexto: { color: cores.textoSecundario, fontSize: 13, textAlign: 'center', lineHeight: 19 },
   tituloSecao: { fontSize: 16, fontWeight: '700', color: cores.azulEscuro, marginBottom: 4 },
-  resultados: { gap: 12 },
-  cardResultado: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: cores.borda,
-    borderRadius: 14,
-    padding: 13,
-    gap: 12,
-  },
-  botaoAdicionar: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: cores.azulEscuro,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   erro: { color: '#B42318', fontSize: 13 },
 
   modalFundo: {
