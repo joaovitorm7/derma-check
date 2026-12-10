@@ -1,5 +1,6 @@
 
 import { router, useFocusEffect } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   AlertCircle,
   ArrowDownAZ,
@@ -75,6 +76,9 @@ export default function Historico() {
   const [ordenacao, setOrdenacao] = useState<Ordenacao>('recentes');
   const [modalOrdenacao, setModalOrdenacao] = useState(false);
   const [modalComparacao, setModalComparacao] = useState(false);
+  const [lesaoParaExcluir, setLesaoParaExcluir] = useState<Lesao | null>(null);
+  const [excluindoId, setExcluindoId] = useState<string | null>(null);
+  const [erroExclusao, setErroExclusao] = useState('');
   const [fotosSelecionadas, setFotosSelecionadas] = useState<Foto[]>([]);
 
   const obterId = (lesao: Lesao) => lesao.id ?? lesao.lesaoId;
@@ -232,54 +236,56 @@ export default function Historico() {
     });
   }
 
-  async function excluirLesao(lesao: Lesao) {
-    const id = obterId(lesao);
+  function excluirLesao(lesao: Lesao) {
+    setErroExclusao('');
+    setLesaoParaExcluir(lesao);
+  }
 
-    if (!id) {
-      Alert.alert('Erro', 'Não foi possível identificar esta lesão.');
+  async function confirmarExclusao() {
+    if (!lesaoParaExcluir) return;
+
+    const id = obterId(lesaoParaExcluir);
+    if (id == null || String(id).trim() === '') {
+      setErroExclusao('Não foi possível identificar esta lesão.');
       return;
     }
 
-    Alert.alert(
-      'Excluir lesão',
-      `Deseja realmente excluir "${lesao.nome_identificacao || 'esta lesão'}"? Essa ação não poderá ser desfeita.`,
-      [
-        { text: 'Cancelar', style: 'cancel' },
-        {
-          text: 'Excluir',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              const token = await obterToken();
+    const idComoTexto = String(id);
+    setExcluindoId(idComoTexto);
+    setErroExclusao('');
 
-              if (!token) {
-                router.replace('/login' as never);
-                return;
-              }
+    try {
+      const token = await obterToken();
+      if (!token) {
+        setLesaoParaExcluir(null);
+        router.replace('/login' as never);
+        return;
+      }
 
-              await api.delete(`/api/lesoes/${id}`, {
-                headers: {
-                  Authorization: `Bearer ${token}`,
-                },
-              });
+      await api.delete(`/api/lesoes/${encodeURIComponent(idComoTexto)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
 
-              setLesoes((atuais) =>
-                atuais.filter((item) => String(obterId(item)) !== String(id))
-              );
+      setLesoes((atuais) =>
+        atuais.filter((item) => String(obterId(item)) !== idComoTexto)
+      );
+      setLesaoParaExcluir(null);
 
-              Alert.alert('Sucesso', 'Lesão excluída com sucesso.');
-            } catch (error: any) {
-              Alert.alert(
-                'Não foi possível excluir',
-                error?.response?.data?.message ||
-                  error?.response?.data?.error ||
-                  'Verifique sua conexão ou tente novamente.'
-              );
-            }
-          },
-        },
-      ]
-    );
+      try {
+        await AsyncStorage.removeItem(`derma-check:medico-lesao:${idComoTexto}`);
+      } catch (error) {
+        console.warn('Não foi possível limpar os dados locais do médico da lesão:', error);
+      }
+    } catch (error: any) {
+      setErroExclusao(
+        error?.response?.data?.message ||
+          error?.response?.data?.error ||
+          error?.message ||
+          'Verifique sua conexão ou tente novamente.'
+      );
+    } finally {
+      setExcluindoId(null);
+    }
   }
 
   function abrirComparacao(fotos: Foto[]) {
@@ -585,6 +591,57 @@ export default function Historico() {
       </ScrollView>
 
       <BarraNavegacao ativo="Histórico" />
+
+      <Modal
+        visible={lesaoParaExcluir !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (excluindoId === null) setLesaoParaExcluir(null);
+        }}
+      >
+        <View style={styles.fundoModal}>
+          <View style={styles.modalOrdenacao}>
+            <Text style={styles.modalTitulo}>Excluir lesão?</Text>
+            <Text style={styles.textoConfirmacaoExclusao}>
+              Deseja realmente excluir{' '}
+              {lesaoParaExcluir?.nome_identificacao || 'esta lesão'}? Esta ação
+              não poderá ser desfeita.
+            </Text>
+
+            {erroExclusao ? (
+              <Text style={styles.erroExclusao}>{erroExclusao}</Text>
+            ) : null}
+
+            <View style={styles.acoesExclusao}>
+              <Pressable
+                style={styles.botaoCancelarExclusao}
+                onPress={() => setLesaoParaExcluir(null)}
+                disabled={excluindoId !== null}
+                accessibilityRole="button"
+              >
+                <Text style={styles.textoCancelarExclusao}>Cancelar</Text>
+              </Pressable>
+
+              <Pressable
+                style={styles.botaoConfirmarExclusao}
+                onPress={confirmarExclusao}
+                disabled={excluindoId !== null}
+                accessibilityRole="button"
+              >
+                {excluindoId !== null ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Trash2 size={16} color="#FFFFFF" />
+                )}
+                <Text style={styles.textoConfirmarExclusao}>
+                  {excluindoId !== null ? 'Excluindo...' : 'Excluir'}
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <Modal
         visible={modalOrdenacao}
@@ -1108,6 +1165,51 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 17,
     padding: 18,
+  },
+  textoConfirmacaoExclusao: {
+    color: '#52677D',
+    fontSize: 13,
+    lineHeight: 20,
+    marginTop: 10,
+  },
+  erroExclusao: {
+    color: '#B42318',
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 10,
+  },
+  acoesExclusao: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginTop: 22,
+  },
+  botaoCancelarExclusao: {
+    minHeight: 42,
+    justifyContent: 'center',
+    paddingHorizontal: 15,
+    borderRadius: 10,
+    backgroundColor: '#F0F4F8',
+  },
+  textoCancelarExclusao: {
+    color: TEXTO,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  botaoConfirmarExclusao: {
+    minHeight: 42,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingHorizontal: 15,
+    borderRadius: 10,
+    backgroundColor: '#C45151',
+  },
+  textoConfirmarExclusao: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
   },
   modalCabecalho: {
     flexDirection: 'row',

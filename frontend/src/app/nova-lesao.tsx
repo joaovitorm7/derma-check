@@ -1,6 +1,7 @@
 
 import * as ImagePicker from 'expo-image-picker';
-import { router } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { router, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft,
   CalendarDays,
@@ -40,9 +41,14 @@ type Medico = {
   crm?: string;
   uf_crm?: string;
   especialidade?: string;
+  status?: string;
 };
 
 export default function NovaLesao() {
+  const params = useLocalSearchParams<{ id?: string; modo?: string }>();
+  const editando = params.modo === 'editar' && !!params.id;
+  const idEdicao = params.id ? Number(params.id) : null;
+
   const [nome, setNome] = useState('');
   const [local, setLocal] = useState('');
   const [data, setData] = useState(new Date().toLocaleDateString('pt-BR'));
@@ -64,6 +70,68 @@ export default function NovaLesao() {
   const [medicoSelecionado, setMedicoSelecionado] = useState<Medico | null>(null);
   const [buscandoMedicos, setBuscandoMedicos] = useState(false);
   const [erroBuscaMedico, setErroBuscaMedico] = useState('');
+
+  useEffect(() => {
+    if (!editando || !idEdicao) return;
+
+    let ativo = true;
+
+    const carregarLesao = async () => {
+      try {
+        const token = await obterToken();
+        if (!token) throw new Error('Sua sessão expirou. Faça login novamente.');
+
+        const resposta = await api.get(`/api/lesoes/${idEdicao}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const dados = resposta.data;
+
+        if (ativo) {
+          setNome(String(dados.nome_identificacao || ''));
+          setLocal(String(dados.localizacao_corpo || ''));
+          setObservacoes(String(dados.observacoes || ''));
+          setLesaoId(idEdicao);
+
+          if (dados.data_registro) {
+            const dataRegistro = new Date(dados.data_registro);
+            if (!Number.isNaN(dataRegistro.getTime())) {
+              setData(dataRegistro.toLocaleDateString('pt-BR'));
+            }
+          }
+
+          try {
+            const medicoArmazenado = await AsyncStorage.getItem(
+              `derma-check:medico-lesao:${idEdicao}`
+            );
+            if (ativo && medicoArmazenado) {
+              const medico = JSON.parse(medicoArmazenado) as Medico;
+              if (Number.isInteger(medico.id) && medico.id > 0 && medico.nome) {
+                setMedicoSelecionado(medico);
+                setBuscaMedico(medico.nome);
+              }
+            }
+          } catch (error) {
+            console.warn('Não foi possível carregar o médico salvo para esta lesão:', error);
+          }
+        }
+      } catch (error: any) {
+        if (ativo) {
+          Alert.alert(
+            'Não foi possível carregar',
+            error?.response?.data?.error ||
+              error?.response?.data?.message ||
+              error?.message ||
+              'Não foi possível abrir esta lesão para edição.'
+          );
+        }
+      }
+    };
+
+    carregarLesao();
+    return () => {
+      ativo = false;
+    };
+  }, [editando, idEdicao]);
 
   // Busca médicos por nome ou CRM.
   useEffect(() => {
@@ -262,8 +330,10 @@ export default function NovaLesao() {
   const salvarLesao = async () => {
     if (lesaoSalva) {
       Alert.alert(
-        'Registro já realizado',
-        'Esta lesão já foi salva. Utilize o botão de análise demonstrativa.'
+        editando ? 'Lesão já atualizada' : 'Registro já realizado',
+        editando
+          ? 'As alterações já foram salvas.'
+          : 'Esta lesão já foi salva. Utilize o botão de análise demonstrativa.'
       );
       return;
     }
@@ -289,6 +359,59 @@ export default function NovaLesao() {
         return;
       }
 
+      if (editando && idEdicao) {
+        await api.put(
+          `/api/lesoes/${idEdicao}`,
+          {
+            nome_identificacao: nome.trim(),
+            localizacao_corpo: local.trim(),
+            observacoes: observacoes.trim(),
+          },
+          {
+            headers: { Authorization: `Bearer ${token}` },
+          }
+        );
+
+        const chaveMedico = `derma-check:medico-lesao:${idEdicao}`;
+        if (medicoSelecionado) {
+          await AsyncStorage.setItem(
+            chaveMedico,
+            JSON.stringify({ ...medicoSelecionado, status: 'LOCAL' })
+          );
+        } else {
+          await AsyncStorage.removeItem(chaveMedico);
+        }
+
+        if (foto) {
+          try {
+            const dados = new FormData();
+            anexarFoto(dados, foto);
+            dados.append('observacao_foto', observacoes.trim());
+            await api.post(`/api/lesoes/${idEdicao}/fotos`, dados, {
+              headers: {
+                Authorization: `Bearer ${token}`,
+                ...CABECALHO_UPLOAD,
+              },
+              timeout: 60000,
+            });
+          } catch {
+            Alert.alert(
+              'Registro parcial',
+              'Os dados da lesão foram atualizados, mas não foi possível adicionar a nova fotografia.'
+            );
+            setLesaoSalva(true);
+            setLesaoId(idEdicao);
+            setSalvando(false);
+            return;
+          }
+        }
+
+        setLesaoSalva(true);
+        setLesaoId(idEdicao);
+        Alert.alert('Sucesso', 'Lesão atualizada com sucesso.');
+        return;
+      }
+
       const respostaLesao = await api.post(
         '/api/lesoes',
         {
@@ -311,6 +434,23 @@ export default function NovaLesao() {
       if (!id || Number.isNaN(id)) {
         throw new Error(
           'O servidor não retornou um identificador válido para a lesão.'
+        );
+      }
+
+      if (medicoSelecionado) {
+        const statusConvite = respostaLesao.data?.status_convite;
+        await AsyncStorage.setItem(
+          `derma-check:medico-lesao:${id}`,
+          JSON.stringify({
+            id: medicoSelecionado.id,
+            nome: medicoSelecionado.nome,
+            crm: medicoSelecionado.crm,
+            especialidade: medicoSelecionado.especialidade,
+            status:
+              statusConvite === 'JA_VINCULADO'
+                ? 'ATIVO'
+                : 'PENDENTE',
+          })
         );
       }
 
@@ -417,12 +557,16 @@ export default function NovaLesao() {
               <ArrowLeft size={23} color={AZUL} />
             </Pressable>
 
-            <Text style={styles.tituloCabecalho}>Nova lesão</Text>
+            <Text style={styles.tituloCabecalho}>
+              {editando ? 'Editar lesão' : 'Nova lesão'}
+            </Text>
 
             <View style={{ width: 42 }} />
           </View>
 
-          <Text style={styles.titulo}>Registrar nova lesão</Text>
+          <Text style={styles.titulo}>
+            {editando ? 'Editar lesão' : 'Registrar nova lesão'}
+          </Text>
 
           <Text style={styles.subtitulo}>
             Adicione informações e uma fotografia para acompanhar as
@@ -433,7 +577,9 @@ export default function NovaLesao() {
             <View style={styles.sucesso}>
               <ShieldCheck size={21} color="#16804A" />
               <Text style={styles.sucessoTexto}>
-                Registro salvo com sucesso!
+                {editando
+                  ? 'Alterações salvas com sucesso!'
+                  : 'Registro salvo com sucesso!'}
               </Text>
             </View>
           )}
@@ -614,8 +760,9 @@ export default function NovaLesao() {
                 />
 
                 <Text style={styles.ajudaMedico}>
-                  Você pode vincular um médico agora ou continuar sem
-                  selecionar um profissional.
+                  {editando
+                    ? 'A seleção será salva neste dispositivo e exibida nos detalhes. Ela não cria convite nem vínculo no servidor.'
+                    : 'Você pode vincular um médico agora ou continuar sem selecionar um profissional.'}
                 </Text>
 
                 {buscandoMedicos && (
@@ -764,7 +911,13 @@ export default function NovaLesao() {
             ) : (
               <>
                 <Text style={styles.botaoPrincipalTexto}>
-                  {lesaoSalva ? 'Lesão salva' : 'Salvar lesão'}
+                  {lesaoSalva
+                    ? editando
+                      ? 'Lesão atualizada'
+                      : 'Lesão salva'
+                    : editando
+                      ? 'Salvar alterações'
+                      : 'Salvar lesão'}
                 </Text>
 
                 <ShieldCheck size={21} color="#FFFFFF" />
