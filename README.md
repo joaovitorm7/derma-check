@@ -12,6 +12,7 @@ Aplicativo mobile para registrar observações da pele e organizar informações
 - [Pré-requisitos](#pré-requisitos)
 - [Primeiros passos](#primeiros-passos)
 - [Configuração do banco de dados (MySQL)](#configuração-do-banco-de-dados-mysql)
+- [Configuração do Supabase (mensagens)](#configuração-do-supabase-mensagens)
 - [Variáveis de ambiente](#variáveis-de-ambiente)
 - [Executando o projeto](#executando-o-projeto)
 - [Validando a instalação](#validando-a-instalação)
@@ -68,7 +69,7 @@ derma-check/
    npm install --prefix backend
    ```
 
-3. Configure o banco de dados e as variáveis de ambiente (seções a seguir).
+3. Configure o MySQL, o Supabase (usado só pelas mensagens) e as variáveis de ambiente (seções a seguir).
 4. Inicie o backend e o frontend (veja [Executando o projeto](#executando-o-projeto)).
 
 ## Configuração do banco de dados (MySQL)
@@ -105,6 +106,50 @@ derma-check/
 
 > 🔒 Nunca compartilhe nem versione o arquivo `.env`.
 
+## Configuração do Supabase (mensagens)
+
+A troca de mensagens entre paciente e médico usa **Socket.IO** (entrega em tempo real) e **Supabase** (armazenamento). O Supabase guarda **somente a tabela `mensagens`**; usuários, vínculos, lesões e o restante continuam no MySQL.
+
+```
+App (socket.io-client) ──JWT──► Backend (Express + Socket.IO, porta 3000)
+                                   ├── MySQL: valida usuário e vínculo
+                                   └── Supabase: grava/lista mensagens
+```
+
+> ⚠️ Sem `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` no `backend/.env`, **o backend não inicia**.
+
+Escolha **uma** das opções:
+
+- **Usar o projeto Supabase da equipe:** peça a quem administra o projeto a URL e a chave secreta **por mensagem privada** (nunca em issue, PR ou commit) e pule para o passo 4.
+- **Criar seu próprio projeto** (plano gratuito): siga todos os passos.
+
+1. **Crie o projeto.** Em [supabase.com](https://supabase.com), entre e clique em **New project**. Região sugerida: *South America (São Paulo)*. Aguarde a criação (cerca de 2 minutos).
+2. **Crie a tabela.** No menu lateral, abra **SQL Editor**, cole todo o conteúdo de `backend/database/supabase.sql` e clique em **Run**. O script cria a tabela `mensagens`, liga o RLS e dá permissão à `service_role` (o `GRANT` no final é obrigatório: sem ele o backend recebe `permission denied for table mensagens`).
+3. **Copie as credenciais:**
+   - **URL:** `https://<codigo-do-projeto>.supabase.co`. O código é o trecho depois de `/project/` na barra de endereço do painel (`https://supabase.com/dashboard/project/<codigo-do-projeto>`). Não use o link do painel nem a connection string `postgresql://`.
+   - **Chave:** **Project Settings → API Keys**. Use uma **Secret key** (`sb_secret_...`) ou, na aba *Legacy API Keys*, a **`service_role`** (`eyJ...`). **Não** use a `publishable`/`anon`: ela não tem acesso à tabela.
+4. **Adicione ao `backend/.env`:**
+
+   ```env
+   SUPABASE_URL=https://<codigo-do-projeto>.supabase.co
+   SUPABASE_SERVICE_ROLE_KEY=sb_secret_...
+   ```
+
+   > 🔒 Essa chave dá acesso total ao banco do Supabase. Ela fica **somente** no `backend/.env` — nunca no `frontend/.env` (que vai junto com o app) nem no Git.
+
+5. **Instale as dependências novas** (`socket.io`, `@supabase/supabase-js` e `socket.io-client`), se você já tinha o projeto instalado:
+
+   ```bash
+   npm install --prefix backend
+   npm install --prefix frontend
+   ```
+
+6. **Reinicie o backend** (`npm run dev` dentro de `backend`) e teste com as [contas de teste de mensagens](#teste-de-mensagens): abra a conversa nas duas contas e envie uma mensagem — ela deve aparecer na outra tela sem recarregar.
+
+No app, **Enter** envia a mensagem (no web, **Shift+Enter** quebra a linha).
+
+> 💡 Projetos gratuitos do Supabase são **pausados após cerca de 1 semana sem uso**. Se as mensagens pararem de carregar, abra o painel do projeto e clique em **Restore**.
+
 ## Variáveis de ambiente
 
 ### Backend (`backend/.env`)
@@ -117,6 +162,8 @@ derma-check/
 | `DB_PASSWORD` | Senha do MySQL | *(sua senha)* |
 | `DB_NAME` | Nome do banco | `derma_check` |
 | `JWT_SECRET` | Segredo usado para assinar os tokens | *(string longa e aleatória)* |
+| `SUPABASE_URL` | URL do projeto Supabase onde ficam as mensagens | `https://xyz.supabase.co` |
+| `SUPABASE_SERVICE_ROLE_KEY` | Chave `service_role` (Project Settings > API). Só no backend, nunca no app | *(chave secreta)* |
 
 ### Frontend (`frontend/.env`)
 
@@ -213,6 +260,16 @@ Se o cadastro ou login falhar, confira nesta ordem:
 4. O MySQL está ativo na porta `3306`?
 5. O `EXPO_PUBLIC_API_URL` do frontend aponta para o endereço certo para o seu ambiente?
 6. (Celular físico) O firewall permite a porta `3000`?
+
+Se o backend não iniciar ou as mensagens falharem:
+
+| Sintoma | Causa provável |
+| --- | --- |
+| `Defina SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY no .env do backend.` | Variáveis do Supabase ausentes ou vazias no `backend/.env` |
+| `permission denied for table mensagens` | Faltou rodar o `GRANT` do final de `backend/database/supabase.sql` |
+| `Invalid API key` | Chave errada: use a Secret/`service_role`, não a `publishable`/`anon` |
+| Mensagens não carregam e o backend mostra erro de conexão com o Supabase | Projeto gratuito pausado: clique em **Restore** no painel |
+| Login falha com `ECONNREFUSED ...:3306` | MySQL parado. No Windows: `Start-Service MySQL80` (PowerShell como administrador) |
 
 ## Como contribuir
 
