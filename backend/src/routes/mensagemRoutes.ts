@@ -7,6 +7,5 @@ const router = Router();
 router.use(authMiddleware);
 
 router.get('/:vinculoId', MensagemController.listarMensagens);
-router.post('/:vinculoId', MensagemController.enviarMensagem);
 
 export default router;

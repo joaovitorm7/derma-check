@@ -208,49 +208,4 @@ export class VinculoModel {
     );
     return rows;
   }
-
-  // Listar mensagens de um vínculo e marcar mensagens recebidas como lidas
-  static async listarMensagens(vinculoId: number, leitorId: number): Promise<RowDataPacket[]> {
-    await pool.query(
-      `UPDATE mensagens
-       SET lida = 1
-       WHERE vinculo_id = ? AND remetente_id != ? AND lida = 0`,
-      [vinculoId, leitorId]
-    );
-
-    const [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT m.id,
-              m.vinculo_id,
-              m.remetente_id,
-              u.nome AS remetente_nome,
-              u.tipo_usuario AS remetente_tipo,
-              m.lesao_id,
-              l.nome_identificacao AS lesao_nome,
-              m.conteudo,
-              m.lida,
-              m.criado_em
-       FROM mensagens m
-       INNER JOIN usuarios u ON m.remetente_id = u.id
-       LEFT JOIN lesoes l ON m.lesao_id = l.id
-       WHERE m.vinculo_id = ?
-       ORDER BY m.criado_em ASC`,
-      [vinculoId]
-    );
-    return rows;
-  }
-
-  // Enviar nova mensagem no vínculo
-  static async criarMensagem(dados: {
-    vinculo_id: number;
-    remetente_id: number;
-    lesao_id?: number | null;
-    conteudo: string;
-  }): Promise<number> {
-    const [result] = await pool.query<ResultSetHeader>(
-      `INSERT INTO mensagens (vinculo_id, remetente_id, lesao_id, conteudo)
-       VALUES (?, ?, ?, ?)`,
-      [dados.vinculo_id, dados.remetente_id, dados.lesao_id || null, dados.conteudo]
-    );
-    return result.insertId;
-  }
 }

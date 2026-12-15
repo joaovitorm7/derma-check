@@ -8,6 +8,10 @@ interface TokenPayload {
   exp: number;
 }
 
+// Valida o JWT e devolve o payload; reaproveitado pelo Socket.IO.
+export const verificarToken = (token: string) =>
+  jwt.verify(token, process.env.JWT_SECRET || 'sua_chave_secreta_aqui') as TokenPayload;
+
 // 1. Exportação nomeada (permite: import { authMiddleware } from '...')
 export const authMiddleware = (req: Request, res: Response, next: NextFunction) => {
   const { authorization } = req.headers;
@@ -19,8 +23,7 @@ export const authMiddleware = (req: Request, res: Response, next: NextFunction) 
   const token = authorization.replace('Bearer', '').trim();
 
   try {
-    const secret = process.env.JWT_SECRET || 'sua_chave_secreta_aqui';
-    const data = jwt.verify(token, secret) as TokenPayload;
+    const data = verificarToken(token);
 
     // Injeta o ID do usuário logado na requisição
     (req as any).usuarioId = data.id;

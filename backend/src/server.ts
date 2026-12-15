@@ -11,6 +11,8 @@ import relatorioRoutes from './routes/relatorioRoutes';
 import usuarioRoutes from './routes/usuarioRoutes';
 import vinculoRoutes from './routes/vinculoRoutes';
 import mensagemRoutes from './routes/mensagemRoutes';
+import { createServer } from 'http';
+import { iniciarSocket } from './socket';
 
 dotenv.config();
 
@@ -53,6 +55,9 @@ app.use((err: any, req: express.Request, res: express.Response, next: express.Ne
   next(err);
 });
 
-app.listen(Number(PORT), '0.0.0.0', () => {
+const servidor = createServer(app);
+iniciarSocket(servidor);
+
+servidor.listen(Number(PORT), '0.0.0.0', () => {
   console.log(`Servidor Derma-check rodando na porta ${PORT}`);
 });
