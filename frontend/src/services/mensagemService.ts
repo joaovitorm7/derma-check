@@ -1,4 +1,7 @@
+import { io, type Socket } from 'socket.io-client';
+
 import { api, chamar } from './api';
+import { obterToken } from './authService';
 
 export type Conversa = {
   vinculo_id: number;
@@ -26,7 +29,7 @@ export type Mensagem = {
   remetente_id: number;
   lesao_nome: string | null;
   conteudo: string;
-  lida: number;
+  lida: boolean;
   criado_em: string;
 };
 
@@ -60,6 +63,26 @@ export function listarMensagens(vinculoId: string) {
   return chamar<{ mensagens: Mensagem[] }>((headers) => api.get(`/api/mensagens/${vinculoId}`, { headers }));
 }
 
-export function enviarMensagem(vinculoId: string, conteudo: string) {
-  return chamar((headers) => api.post(`/api/mensagens/${vinculoId}`, { conteudo }, { headers }));
+// Socket.IO autenticado com o mesmo JWT; entra na sala do vínculo a cada (re)conexão.
+export async function abrirConversa(vinculoId: string, aoReceber: (mensagem: Mensagem) => void) {
+  const socket = io(api.defaults.baseURL, { auth: { token: await obterToken() } });
+  socket.on('connect', () => socket.emit('conversa:entrar', Number(vinculoId)));
+  socket.on('mensagem:nova', aoReceber);
+  return socket;
+}
+
+export function enviarMensagem(socket: Socket, vinculoId: string, conteudo: string) {
+  return new Promise<Mensagem>((resolve, reject) =>
+    socket
+      .timeout(10000)
+      .emit(
+        'mensagem:enviar',
+        { vinculoId: Number(vinculoId), conteudo },
+        (falha: Error | null, resposta: { error?: string; mensagem?: Mensagem }) => {
+          if (falha) reject(new Error('Não foi possível conectar ao servidor. Verifique a rede e se o backend está ativo.'));
+          else if (resposta.error || !resposta.mensagem) reject(new Error(resposta.error || 'Não foi possível enviar a mensagem.'));
+          else resolve(resposta.mensagem);
+        }
+      )
+  );
 }

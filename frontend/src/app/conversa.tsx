@@ -18,7 +18,7 @@ import { BarraNavegacao } from '../components/barra-navegacao';
 import { CabecalhoMensagens } from '../components/cabecalho-mensagens';
 import { cores } from '../constants/tema';
 import { obterUsuario } from '../services/authService';
-import { enviarMensagem, listarMensagens, Mensagem } from '../services/mensagemService';
+import { abrirConversa, enviarMensagem, listarMensagens, Mensagem } from '../services/mensagemService';
 
 const VERDE = '#2F8A57';
 
@@ -49,6 +49,14 @@ export default function Conversa() {
   const [erro, setErro] = useState('');
   const [confirmacao, setConfirmacao] = useState('');
   const rolagem = useRef<ComponentRef<typeof ScrollView>>(null);
+  const socket = useRef<Awaited<ReturnType<typeof abrirConversa>>>(null);
+
+  // A mesma mensagem chega pelo ack e pelo broadcast da sala: ignora repetidas.
+  const adicionar = useCallback(
+    (nova: Mensagem) =>
+      setMensagens((atuais) => (atuais?.some((m) => m.id === nova.id) ? atuais : [...(atuais ?? []), nova])),
+    []
+  );
 
   const carregar = useCallback(
     () =>
@@ -67,7 +75,18 @@ export default function Conversa() {
     if (!vinculoId) return;
     obterUsuario().then((u) => setMeuId(Number(u?.id)));
     carregar();
-  }, [vinculoId, carregar]);
+
+    let ativo = true;
+    abrirConversa(vinculoId, adicionar).then((s) => {
+      if (ativo) socket.current = s;
+      else s.disconnect();
+    });
+    return () => {
+      ativo = false;
+      socket.current?.disconnect();
+      socket.current = null;
+    };
+  }, [vinculoId, carregar, adicionar]);
 
   async function enviar() {
     const conteudo = texto.trim();
@@ -77,10 +96,10 @@ export default function Conversa() {
     setErro('');
     setConfirmacao('');
     try {
-      await enviarMensagem(vinculoId, conteudo);
+      if (!socket.current) throw new Error('Conectando ao chat, tente novamente em instantes.');
+      adicionar(await enviarMensagem(socket.current, vinculoId, conteudo));
       setTexto('');
       setConfirmacao(`Mensagem enviada para ${nome}`);
-      await carregar();
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Não foi possível enviar a mensagem.');
     } finally {
@@ -201,6 +220,16 @@ export default function Conversa() {
             placeholder="Escreva uma mensagem..."
             placeholderTextColor={cores.placeholder}
             multiline
+            // Enter envia sem perder o foco; no web, Shift+Enter quebra linha.
+            submitBehavior="submit"
+            onSubmitEditing={enviar}
+            onKeyPress={(e) => {
+              const { key, shiftKey } = e.nativeEvent as { key: string; shiftKey?: boolean };
+              if (Platform.OS === 'web' && key === 'Enter' && !shiftKey) {
+                e.preventDefault();
+                enviar();
+              }
+            }}
             accessibilityLabel="Sua mensagem"
           />
           {erro ? <Text style={styles.erro}>{erro}</Text> : null}
